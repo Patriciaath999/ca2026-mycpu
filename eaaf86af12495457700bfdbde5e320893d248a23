@@ -1,0 +1,37 @@
+{
+ "schema": 2,
+ "student": "P76141542",
+ "email": "nancy99b@gmail.com",
+ "head": "eaaf86af12495457700bfdbde5e320893d248a23",
+ "base": "2fa9cfd9968dbf0dc6e327660d382062180373a6",
+ "upstream": "2fa9cfd9968dbf0dc6e327660d382062180373a6",
+ "files": [
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/CPU.scala",
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/DataBus.scala",
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/Execute.scala",
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/InstructionDecode.scala",
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/InstructionFetch.scala",
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/MemoryAccess.scala",
+  "1-single-cycle/src/main/scala/mycpu/singlecycle/WriteBack.scala"
+ ],
+ "change_sha256": "455a54850f3ab2dc06c6693057e01b554b6aab1bfdca81f9ad4369164f49a83d",
+ "questions": [
+  {
+   "file": "1-single-cycle/src/main/scala/mycpu/singlecycle/InstructionDecode.scala",
+   "line": 99,
+   "exercise": "1.2",
+   "quote": "  d.rd_source := Mux(d.load, RdSource.Load, Mux(d.jal || d.jalr, RdSource.Link, RdSource.Alu))",
+   "prompt": "Give one input for which this line matters and the value it produces then. Which test or program of the task fails if the line is wrong, and how?",
+   "answer": "Input: jal ra, target\nThis line selects RdSource.Link, which writes PC + 4 to ra.\nIf it incorrectly selects RdSource.Alu, the return address will be wrong, and the test that checks the jal return address should fail."
+  },
+  {
+   "file": "1-single-cycle/src/main/scala/mycpu/singlecycle/MemoryAccess.scala",
+   "line": 98,
+   "exercise": "1.6",
+   "quote": "  io.access_data    := Mux(io.store, io.store_data, read_bytes) & size_mask",
+   "prompt": "What does this line decide, and in which clock cycle does its value matter? Name a signal that reads it.",
+   "answer": "This line selects the data based on `io.store`: for a store, it records the data to be written; for a load, it records the data read from memory. Then `size_mask` clears the bytes outside the access size. The value is written to `TrapRetire`’s `mem.data` field as part of the instruction’s completion record."
+  }
+ ],
+ "answered_at": "2026-12-20T01:19:24+0800"
+}
