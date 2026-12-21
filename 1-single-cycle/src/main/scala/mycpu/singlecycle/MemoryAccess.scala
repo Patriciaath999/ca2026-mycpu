@@ -92,8 +92,11 @@ class MemoryAccess extends Module {
   // `access_data` are as the header of this class describes them; `access_data` is taken before
   // any sign extension (`TrapRetire` in common/Sim.scala; bootcamp 5.4; handout §T1.4, §T1.5).
   val size_mask = FillInterleaved(8, ((1.U(5.W) << bytes) - 1.U)(3, 0)) // the low `bytes` bytes
-  io.access         := io.enable && (io.load || io.store) && !io.misaligned
-  io.dmem.req.valid := io.access
+  // the instruction has an access to make whether or not it may present it now: `enable` gates
+  // only the request, so that `done`, `fault` and the record still follow an access whose
+  // request was accepted earlier and whose answer comes later (T4 holds `enable` low then)
+  io.access         := (io.load || io.store) && !io.misaligned
+  io.dmem.req.valid := io.enable && io.access
   io.done           := !io.access || io.dmem.resp.valid
   io.access_data    := Mux(io.store, io.store_data, read_bytes) & size_mask
 }

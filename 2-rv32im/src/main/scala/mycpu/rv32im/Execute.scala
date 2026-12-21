@@ -99,7 +99,9 @@ class Execute(divLatency: Int = Divider.DIV_LATENCY, mutant: Option[String] = No
   divider.io.kill              := io.kill
 
   divider.io.req.valid := io.valid && io.m.div
-  io.done := !io.m.div || divider.io.req.ready
+  // a division is done only in the cycle the divider answers it (resp.valid), not when the
+  // divider is idle and ready to accept it (req.ready), which is the very cycle it is issued
+  io.done := !io.m.div || divider.io.resp.valid
   if (mutant.contains(Execute.NoDivStall)) io.done := true.B
 
   // [CA26: Exercise 2.1] The rows of the decode table, and the result of the execute stage
@@ -107,7 +109,10 @@ class Execute(divLatency: Int = Divider.DIV_LATENCY, mutant: Option[String] = No
   // ALU, the multiplier or the divider as the source (`m.rd_source`, see `ControlSignals` for
   // when the field means something). For the other instructions `result` is not used, and
   // `alu_result` above is not affected by this choice (bootcamp 5.3; handout §T2.5).
-  io.result := ?
+  // `div` is a Bool, valid for every word; `rd_source` means something only with `rd_write`
+  io.result := base.io.alu_result
+  when(io.decoded.rd_write && io.m.rd_source === ResultSource.Mul) { io.result := multiplier.io.result }
+  when(io.m.div) { io.result := divider.io.resp.bits }
 }
 
 object Execute {
