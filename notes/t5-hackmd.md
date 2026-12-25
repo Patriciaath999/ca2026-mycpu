@@ -133,6 +133,77 @@ check-model (rv32emu): PASS (17 programs, T5, rv32im_zicsr)
 [info] PASS quiz-enc: 4415230 records in 7578385 cycles (3163155 without a record) agree with the golden model, exit 0
 ```
 
+### `make test-riscv-tests MUTANT=no-decerr`（必須失敗）
+
+```text
+[info] RiscvTestsSpec:
+[info] The SoC with the Forward pipeline
+[info] - should pass every rv32ui, rv32um, t3mi and t5bus test (mutant no-decerr: must fail) *** FAILED ***
+[info]   + rv32ui: 40 of 40 passed
+[info]   + rv32um: 8 of 8 passed
+[info]   + t3mi: 8 of 9 passed
+[info]   + t5bus: 3 of 4 passed
+[info] Tests: succeeded 0, failed 1, canceled 0, ignored 0, pending 0
+```
+
+注入 `no-decerr` mutant 後，`t3mi-misaligned`（存取未對映位址 `0x30000004`）與 `t5bus-decerr`（存取 `0x30000000`）皆因未產生 load access fault（`mcause = 5`）而被抓出。
+
+### `make check-vga`
+
+```text
+  RUN     vgatest.elf: 1 frame(s), cycles=1609895 instret=679701
+  RUN     nyancat.elf: 1 frame(s), cycles=1609362 instret=513512
+  PASS    vgatest-1: equals the golden frame
+  PASS    nyancat-1: equals the golden frame
+  MUTANT  VGA_SHIFT=1: the picture one pixel late
+  RUN     vgatest.elf: 1 frame(s), cycles=1609895 instret=679701
+  RUN     nyancat.elf: 1 frame(s), cycles=1609362 instret=513512
+  PASS    vgatest-1: differs from the golden frame, as it must
+  PASS    nyancat-1: differs from the golden frame, as it must
+  OK      check-vga
+```
+
+### `make check-qr`
+
+```text
+  RUN     qrcode-vga.elf: 6 frame(s), cycles=13368058 instret=5300209
+  PASS    qr-classic: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-color: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-dots: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-rounded: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-gradient: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-logo: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-classic: equals the golden frame
+  PASS    qr-color: equals the golden frame
+  PASS    qr-dots: equals the golden frame
+  PASS    qr-rounded: equals the golden frame
+  PASS    qr-gradient: equals the golden frame
+  PASS    qr-logo: equals the golden frame
+  MUTANT  QR_MUTANT=1: format information of another mask
+  RUN     qrcode-vga.elf: 6 frame(s), cycles=14208062 instret=5652056
+  PASS    qr-classic: does not decode, as it must (read: '')
+  PASS    qr-color: does not decode, as it must (read: '')
+  PASS    qr-dots: does not decode, as it must (read: '')
+  PASS    qr-rounded: does not decode, as it must (read: '')
+  PASS    qr-gradient: does not decode, as it must (read: '')
+  PASS    qr-logo: does not decode, as it must (read: '')
+  OK      check-qr
+```
+
+### `make check-shell`
+
+```text
+  RUN     console on PUTC: exit 5, cycles=16477787 instret=7531539
+  PASS    console on PUTC: the session printed the expected text (239 lines)
+  RUN     console on the UART: exit 5, cycles=17164906 instret=7915387
+  PASS    console on the UART: the session printed the expected text (239 lines)
+  PASS    qr-classic: decodes to https://github.com/sysprog21/ca2026-mycpu
+  PASS    qr-logo-text: decodes to sysprog21
+  PASS    qr-classic: equals the golden frame
+  PASS    nyancat-1: equals the golden frame
+  OK      check-shell
+```
+
 ### `make quiz` 與 `make quiz-score`
 
 ```text
@@ -166,8 +237,25 @@ t5-earlybranch     96.3   base 3, best 13, correct 5
 - **設計重點**：Master 在寫入時獨立追蹤 `aw` 與 `w` 的握手（`VALID` 一旦拉高須維持至各自 `READY`），且不得於 `B`/`R` 回覆前接受下一筆請求；Slave 在同步讀取記憶體上，於資料有效的單一週期（`fresh`）直接輸出並同時鎖存到 `kept`，若 `RREADY = 0` 則在後續週期持續輸出 `kept`，兼顧無等待每拍一字與背壓穩定。
 - **逐週期行為（`RAM_WAIT=0` 讀取）**：Cycle `t` `AR` 握手 → Cycle `t+1` `fresh = 1`、`RVALID = 1` 輸出記憶體資料；若 `RREADY = 0`，Cycle `t+2` 起由 `kept` 維持相同 `RDATA` 直到 `R` 握手。
 
-### 4.2 Exercise 5.6 & 5.7：`Vga` 掃描時序與像素管線
-- **設計重點**：水平／垂直掃描計數器依 640×480@60Hz 時序產生 `hsync`、`vsync` 與 `visible`；將可見座標除以 4（160×120 framebuffer，4× 放大）提前一拍查 framebuffer 與 palette，使同步讀取延遲與輸出座標對齊。
+**波形節錄（`build/t5-q3/run.vcd`，`python3 notes/PROGRAM/t5-q3-wave.py`，RAM 寫入 1 拍回覆 `BVALID`）**：
+
+```text
+RAM address=80001da0 start=3564
+3564 master AWREADY/WREADY 1 1 slave AWREADY/WREADY 1 1 BVALID 0 RAM write 1 VGA req 0 1
+3565 master AWREADY/WREADY 1 0 slave AWREADY/WREADY 1 1 BVALID 1 RAM write 0 VGA req 0 1
+```
+
+### 4.2 Exercise 5.2 / 5.3 & 5.6 / 5.7：`Axi4LiteXbar` 路由與 `Vga` 裝置介面
+- **設計重點**：Crossbar 依位址解碼將 `0x20000040` 寫入導向 VGA 的 `MemPortSlave`（無對應位址則回 `DECERR`）；VGA 掃描計數器依 640×480@60Hz 時序產生 `hsync`、`vsync` 與 `visible`，將座標除以 4（160×120 framebuffer，4× 放大）提前一拍查 framebuffer 與 palette 對齊同步讀取延遲。
+
+**波形節錄（`build/t5-q3/run.vcd`，`python3 notes/PROGRAM/t5-q3-wave.py`，VGA palette 寫入經緩衝於 `t+1` 發裝置請求、`t+2` 回覆 `BVALID`）**：
+
+```text
+VGA address=20000040 start=5389
+5389 master AWREADY/WREADY 1 1 slave AWREADY/WREADY 1 1 BVALID 0 RAM write 0 VGA req 0 1
+5390 master AWREADY/WREADY 0 0 slave AWREADY/WREADY 0 0 BVALID 0 RAM write 0 VGA req 1 1
+5391 master AWREADY/WREADY 0 0 slave AWREADY/WREADY 1 1 BVALID 1 RAM write 0 VGA req 0 1
+```
 
 ## 5. 找 Bug 說明（Exercise 5.5：`5-soc/.../Axi4LiteChecker.scala`）
 
@@ -179,6 +267,12 @@ t5-earlybranch     96.3   base 3, best 13, correct 5
 - **修正與理由**：改為 `val datas_next = datas + io.axi.w.fire - (b_fire && datas =/= 0.U)`。依 AXI4-Lite 規範，一筆寫入資料（`W`）只有在 `BVALID && BREADY`（`b_fire`）真正握手時才算完成回覆，不能只看 `BVALID`。
 
 ## 6. 報告問題摘要（詳見 `notes/t5-q{1,2,3}.md`）
+
+| 問題 | 預測 commit | 量測 commit |
+|---|---|---|
+| T5 Q1 | `f009929` | `da1982f` |
+| T5 Q2 | `f009929` | `da1982f` |
+| T5 Q3 | `f009929` | `da1982f` |
 
 - **Q1（[t5-q1.md](t5-q1.md)）**：`qrcode-table-Q`（`RAM_WAIT=0`）從 T4 到 T5，`Forward` 增加 `280,678` cycles（`1,232,990 → 1,513,668`，精確等於 `hpm6 = 108,706` + `hpm7 = 171,972`）；`EarlyBranch` 增加 `271,127` cycles（`1,207,827 → 1,478,954`，因 `hpm5` 減少 `9,550`、`hpm8` 減少 `1`：`35 → 34`）。短波形確認 `AR → R` 為 1 拍、redirect 丟棄舊路徑回應（`dropping=1`）占 1 拍。
 - **Q2（[t5-q2.md](t5-q2.md)）**：`RAM_WAIT=2`（`Forward`）實測 `hpm_cycles = 3,018,943`（CPI `3.657`），`hpm7` 精確增加 `2 × 171,972 = 343,944`（`171,972 → 515,916`），`hpm6` 增至 `1,270,071`，`hpm8` 歸 `0`；波形實測取指與資料讀取 `AR → R` 間隔皆為 **3 cycles**。

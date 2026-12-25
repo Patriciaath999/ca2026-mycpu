@@ -150,6 +150,25 @@ quiz score on task 2: 100.0 / 100
   - **Cycle `C+2`～`C+33`（Run，32 拍）**：每拍做 `shifted = (remainder << 1) | quotient[31]`，若 `shifted >= divisor` 則減去並將商最低位設 `1`，否則還原並補 `0`。期間 `busy = 1`、`resp.valid = 0`，核心凍結 `PC` 且 `wen = 0`。
   - **Cycle `C+34`（Done）**：套用結果正負號並拉高 `resp.valid = 1`，指令 retire 寫回 `rd`；若途中收到 `kill`，立即取消並回到 Idle、抑制 `resp.valid`。
 
+**Retire log 節錄（`build/t2-q3-window.log`，`div s11, s11, a7` 停頓 34 拍後寫回 `0x22`）**：
+
+```text
+pc=80000da0 inst=40688333 next=80000da4 rd=6 val=00000001 mem=- csr=- trap=- halt=0 mip=-
+idle 34
+pc=80000da4 inst=031dcdb3 next=80000da8 rd=27 val=00000022 mem=- csr=- trap=- halt=0 mip=-
+```
+
+**VCD 波形節錄（`build/t2-q3.vcd`，`python3 build/t2-q3-samples.py`）**：
+
+```text
+cycle 8615 (C   ): pc=80000da4 state=00 reqV=1 reqR=1 busy=0 resp=0 wen=0 count=0  q=00000022 d=00000001 r=00000000
+cycle 8616 (C+1 ): pc=80000da4 state=01 reqV=1 reqR=0 busy=1 resp=0 wen=0 count=0  q=00000022 d=00000001 r=00000000
+cycle 8618 (C+3 ): pc=80000da4 state=10 reqV=1 reqR=0 busy=1 resp=0 wen=0 count=1  q=00000044 d=00000001 r=00000000
+cycle 8619 (C+4 ): pc=80000da4 state=10 reqV=1 reqR=0 busy=1 resp=0 wen=0 count=2  q=00000088 d=00000001 r=00000000
+cycle 8649 (C+34): pc=80000da4 state=11 reqV=1 reqR=0 busy=1 resp=1 wen=1 count=0  q=00000022 d=00000001 r=00000000
+cycle 8650 (C+35): pc=80000da8 state=00 reqV=0 reqR=1 busy=0 resp=0 wen=0 count=0  q=00000022 d=00000001 r=00000000
+```
+
 ## 5. 找 Bug 說明（Exercise 2.6：`2-rv32im/.../Execute.scala`）
 
 - **症狀與發現方式**：在 `Execute.scala` 第 102 行，原本寫成：
@@ -160,6 +179,12 @@ quiz score on task 2: 100.0 / 100
 - **修正與理由**：改為 `io.done := !io.m.div || divider.io.resp.valid`。只有當除法器完成運算並拉高 `resp.valid` 時，`Execute` 才允許完成與提交。
 
 ## 6. 報告問題摘要（詳見 `notes/t2-q{1,2,3}.md`）
+
+| 問題 | 預測 commit | 量測 commit |
+|---|---|---|
+| T2 Q1 | `f009929` | `aab7037` |
+| T2 Q2 | `f009929` | `aab7037` |
+| T2 Q3 | `f009929` | `aab7037` |
 
 - **Q1（[t2-q1.md](t2-q1.md)）**：QR 文字 `MYCPU P76141542 471` 在 `div34`／`div66` 兩組 `instret` 完全相同（`2,061,435`），總週期分別為 **`2,336,223`** 與 **`2,594,847`**；實測共 **8,082** 次普通除法（`0` 次特殊除法），差值 `258,624 = 8082 × 32` 完全吻合（靜態預測少算了 `apply_mask` 迴圈）。另於 `muldiv.elf` 實測 42 筆特殊除法，在 `div34` 與 `div66` 皆為 **`idle 1` + 1 retire = 2 cycles**。
 - **Q2（[t2-q2.md](t2-q2.md)）**：Dhrystone `LOOPS=200` 區間實測 `rv32i` **`97,883 / 97,882`**、`rv32im` **`97,283 / 97,282`**（與預測逐週期吻合，省 600 cycles）；並從 retire log 證實 **`1 / 10`** 在 `rv32i` libgcc `__udivsi3` 僅花 **12** 條指令，比硬體 `divu` 的 **35** cycles（34 stall + 1 retire）快近 3 倍。

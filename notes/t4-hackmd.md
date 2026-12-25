@@ -171,11 +171,44 @@ Forward 將 Dhrystone 的 `hpm4` 從 `119,500` 大幅壓到 `11,500`；EarlyBran
 - **設計重點**：依 `Variant` 區分停頓條件：`Stall` 在 EX 或 MEM 有寫回目標與 ID 來源衝突時皆停頓；`Forward` 僅對 EX 的 load-use 相依停頓 1 拍，其餘從 EX/MEM 或 MEM/WB 旁路到 EX；`EarlyBranch` 額外在 ID 解決分支，因此分支若相依於 EX 的 ALU/load 指令須停頓 1–2 拍。
 - **逐週期行為（`mul a1,t1,t1; sw a1,4(t2)`）**：`Stall` 在 `c=69, 70` 對 `sw` 連停 2 拍直到 `mul` 到 WB；`Forward` 與 `EarlyBranch` 在 `sw` 進 EX 時由 MEM 的 `mul` 直接轉傳 `a1`，完全 0 stall。
 
-### 4.2 Exercise 4.8：`Fetch` 任意延遲取指單元
-- **設計重點**：以 `Queue(depth)`、`outstanding` 與 `dropping` 追蹤在途請求，維持 `outstanding + queue.count < depth` 才送新請求；收到 `redirect` 時清空佇列並將 `dropping := outstanding`（扣除同拍已到的回應），之後依序丟棄舊路徑回應。
-- **逐週期行為（`I_WAIT=3, depth=4`）**：redirect 後舊路徑請求被標記丟棄，目標位址請求在 `t+1` 送出、`t+4` 回覆並經佇列交付 ID，造成 1 拍 `FlushBubble`（`hpm5`）與 3 拍 `I-side wait`（`hpm6`）；若同時 MEM 正在等 D-side（`hpm7`），高優先序的 `hpm7` 會吸收重疊週期。
+**Retire log 節錄（`notes/PROGRAM/references/evidence/t4q2-Stall.log`）**：
+
+```text
+pc=80000058 inst=026305b3 next=8000005c rd=11 val=00000031 mem=- csr=- trap=- halt=0 mip=-
+idle 2
+pc=8000005c inst=00b3a223 next=80000060 rd=0 val=00000000 mem=w:80001c8c:4:00000031 csr=- trap=- halt=0 mip=-
+```
+
+**波形節錄（`t4q2-Stall.fst` vs `t4q2-Forward.fst`）**：
+
+```text
+[Stall]   c=69 ID=1:005c(sw) idSt=1 lu=1 EX=1:0058(mul) MEM=0:0058 WB=1:0000   # stall #1
+[Stall]   c=70 ID=1:005c(sw) idSt=1 lu=1 EX=0:005c      MEM=1:0058 WB=0:0000   # stall #2
+[Stall]   c=71 ID=1:005c(sw) idSt=0 lu=0 EX=0:005c      MEM=0:005c WB=1:0000   # mul WB -> sw released
+[Forward] c=54 ID=1:005c(sw) idSt=0 lu=0 EX=1:0058(mul) MEM=1:0054 WB=1:0000   # 0 stall
+[Forward] c=55 ID=1:0060     idSt=0 lu=0 EX=1:005c(sw)  MEM=1:0058 WB=1:0000   # MEM->EX forward a1
+```
+
+### 4.2 Exercise 4.4 & 4.8：CSR 序列化與 `Fetch` 任意延遲取指單元
+- **設計重點**：CSR 指令（`csrr`/`csrw`）在 ID 等 EX/MEM 清空後發射，並在進入 EX 與 MEM 期間鎖住後續指令離開 ID，確保計數器讀取反映精確提交順序（每條產生 2 拍 `hpm8`）。`Fetch` 則以 `Queue(depth)`、`outstanding` 與 `dropping` 維持 `outstanding + queue.count < depth` 並在 `redirect` 後丟棄舊路徑回應。
+
+**Retire log 節錄（`notes/PROGRAM/references/evidence/t4q3-forward.log`，連續 `csrr t0,minstret` 穩定每條 `idle 2`）**：
+
+```text
+pc=80000060 inst=b02022f3 next=80000064 rd=5 val=0000001b mem=- csr=- trap=- halt=0 mip=-
+idle 2
+pc=80000064 inst=b02022f3 next=80000068 rd=5 val=0000001c mem=- csr=- trap=- halt=0 mip=-
+idle 2
+pc=80000068 inst=b02022f3 next=8000006c rd=5 val=0000001d mem=- csr=- trap=- halt=0 mip=-
+```
 
 ## 5. 報告問題摘要（詳見 `notes/t4-q{1,2,3}.md`）
+
+| 問題 | 預測 commit | 量測 commit |
+|---|---|---|
+| T4 Q1 | `f009929` | `aab7037` |
+| T4 Q2 | `f009929` | `aab7037` |
+| T4 Q3 | `f009929` | `aab7037` |
 
 - **Q1（[t4-q1.md](t4-q1.md)）**：`EarlyBranch`、`I_WAIT=3`、`D_WAIT=3` 跑 Dhrystone 實測 `hpm_cycles=681,114`、`hpm_instret=243,041`（CPI `2.802`）、`hpm7=289,509`（完全命中 `96,503×3`）、`hpm5=23,009`、`hpm6=90,527`。經 retire log 逐類拆解：`43,509` 次 redirect 中 `10,509 + 12,500 = 23,009` 次完整顯示 1 拍 FlushBubble 與 3 拍 I-wait（`69,027`），其餘 `17,500 + 3,000 = 20,500` 次因與舊 MEM D-wait 重疊而只露出 1 拍 I-wait（`20,500`），加上直線 `fetchDepth=4` 補水缺口 `1,000`，正好等於 `hpm6 = 90,527`。
 - **Q2（[t4-q2.md](t4-q2.md)）**：`mul a1,t1,t1; sw a1,4(t2)` 100 圈實測整程式週期 Stall `1,092`、Forward `670`、EarlyBranch `662`（`instret=444`），loop `hpm4` 為 `400 / 0 / 100`，並已從 `.fst` 波形表逐拍驗證。

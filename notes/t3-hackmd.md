@@ -155,11 +155,36 @@ quiz score on task 3: 100.0 / 100
   - **Cycle `1536`～`1553`（18 拍）**：`divu`（`0x8000023c`）在除法器內迭代。
   - **Cycle `1554`**：`mtime` 到達 `1554`，`mip.MTIP` 拉高；CPU 拉高 `divider.io.kill` 放棄未完成除法、記錄 `mepc = 0x8000023c`、`mcause = 0x80000007`、`mstatus.MPIE = mstatus.MIE`、`mstatus.MIE = 0`，於單一非退休 trap cycle 跳轉至 `mtvec`。`mret` 返回後 `divu` 從頭重跑 34 拍。
 
+**Retire log 節錄（`build/t3q1.log`，第 1 次計時器中斷打斷進行中的 `divu`）**：
+
+```text
+pc=80000238 inst=010787b3 next=8000023c rd=15 val=1f7301bf mem=- csr=- trap=- halt=0 mip=-
+idle 18
+pc=8000023c inst=00000000 next=80000044 rd=0 val=00000000 mem=- csr=- trap=80000007:00000000 halt=0 mip=00000080
+pc=80000044 inst=fc010113 next=80000048 rd=2 val=803fffb0 mem=- csr=- trap=- halt=0 mip=00000080
+```
+
 ### 4.2 Exercise 3.5 & 3.10：效能計數器抑制（`mcountinhibit`）與 `WFI`
 - **逐週期行為（`WFI`）**：執行到 `wfi` 時進入等待狀態，不再推進 `PC` 或累加 `minstret`；一旦 `mip & mie != 0`（即使 `mstatus.MIE == 0`）即於下一拍喚醒並 retire `wfi`（繼續執行後續開中斷指令）。
 - **逐週期行為（`mcountinhibit`）**：計數器是否遞增取決於**該拍開始時**的 `mcountinhibit` 位元，因此凍結指令 `csrw mcountinhibit, INHIBIT_ALL` 本身仍會被計入該拍的 `mcycle` 與 `minstret`，下一拍才完全凍結。
 
+**Retire log 節錄（`build/t3q1.log`，`wfi` 等待 1484 拍被喚醒後開 `mstatus.MIE` 觸發中斷）**：
+
+```text
+pc=800002d8 inst=00800613 next=800002dc rd=12 val=00000008 mem=- csr=- trap=- halt=0 mip=-
+idle 1484
+pc=800002dc inst=10500073 next=800002e0 rd=0 val=00000000 mem=- csr=- trap=- halt=0 mip=-
+pc=800002e0 inst=30062073 next=800002e4 rd=0 val=00000000 mem=- csr=300:00001888 trap=- halt=0 mip=00000080
+pc=800002e4 inst=00000000 next=80000044 rd=0 val=00000000 mem=- csr=- trap=80000007:00000000 halt=0 mip=00000080
+```
+
 ## 5. 報告問題摘要（詳見 `notes/t3-q{1,2,3}.md`）
+
+| 問題 | 預測 commit | 量測 commit |
+|---|---|---|
+| T3 Q1 | `f009929` | `aab7037` |
+| T3 Q2 | `f009929` | `aab7037` |
+| T3 Q3 | `f009929` | `aab7037` |
 
 - **Q1（[t3-q1.md](t3-q1.md)）**：`t3q1` 實測 `cycles=140,634`、`instret=34,549`（`cycles - instret = 106,085`），checksum `4e53b8c6`、`6 of 8 ticks landed in the checksum`。6 次 checksum 中斷全數落在 `0x8000023c`（`divu`）且各已等 `idle 18`（前三次 `mtime == mtimecmp` 在 **`1554`, `3093`, `4632`**，第 4–6 次在 `6171, 7710, 9249`），精確加總 `102,000 + 108 + 2,949 + 1,020 + 8 = 106,085`。
 - **Q2（[t3-q2.md](t3-q2.md)）**：`TICK_DIVISOR=28` 下，`irqtrap` 實測 `cycles=340,157`、`instret=255,200`（與考慮 prescaler phase 的預測 `340,155 / 255,203` 只差 2–3 cycles），`0 of 8 ticks landed in the checksum`；`perf` 所有輸出與 `TICK_DIVISOR=1` 完全不變（`17,028 / 12,846`）；`make cosim-programs TICK_DIVISOR=28` 全數 PASS。
