@@ -143,6 +143,15 @@ quiz score on task 2: 100.0 / 100
 - **設計重點**：將 `a`、`b` 各自擴展成 33-bit 有號數（有號操作做 sign-extend，無號操作最高位補 `0`），一次算出 66-bit 乘積；`mul` 取低 32 位，`mulh`/`mulhsu`/`mulhu` 取 `[63:32]`。
 - **逐週期行為**：純組合邏輯，在同一週期內完成乘積計算並透過 `Execute.io.result` 寫回暫存器檔，不造成任何 stall（CPI = 1）。
 
+**Retire log 節錄（`build/t2-muldiv.log`，`mul a3, a1, a2` 與 `mulh a4, a1, a2` 前後皆無 `idle`，單拍完成）**：
+
+```text
+pc=800000d4 inst=05f12423 next=800000d8 rd=0 val=00000000 mem=w:803fffb8:4:00000000 csr=- trap=- halt=0 mip=-
+pc=800000d8 inst=02c586b3 next=800000dc rd=13 val=00000001 mem=- csr=- trap=- halt=0 mip=-
+pc=800000dc inst=04512623 next=800000e0 rd=0 val=00000000 mem=w:803fffbc:4:00000000 csr=- trap=- halt=0 mip=-
+pc=800000e0 inst=02c59733 next=800000e4 rd=14 val=00000000 mem=- csr=- trap=- halt=0 mip=-
+```
+
 ### 4.2 Exercise 2.3 & 2.5：`Divider`（Restoring 迭代除法器與狀態機）
 - **逐週期行為（`DIV_LATENCY = 34`，以 Q3 的 `34 / 1 = 34` 為例）**：
   - **Cycle `C`（Idle）**：`req.valid && req.ready` 握手，鎖存運算元；若為特殊除法（`b == 0` 或 `INT_MIN / -1`）直接進入 Done（下一週期輸出，共 `idle 1` + 1 retire = 2 cycles）；一般除法進入 Setup。
